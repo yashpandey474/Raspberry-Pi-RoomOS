@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#10141c">
+    <title>RoomOS</title>
+    <link rel="stylesheet" href="/dashboard/styles.css">
+    <script src="/dashboard/app.js" defer></script>
+</head>
+
+<body>
+    <main class="dashboard">
+        <header class="topbar">
+            <div>
+                <div class="eyebrow">ROOMOS</div>
+                <h1>Your space, at a glance.</h1>
+            </div>
+            <div class="system-status">
+                <span id="health-indicator" class="indicator unknown"></span>
+                <span id="health-label">Connecting...</span>
+            </div>
+        </header>
+
+        <section class="clock-section">
+            <div>
+                <div id="clock" class="clock">--:--</div>
+                <div id="date" class="date">Loading date...</div>
+            </div>
+            <div id="location-name" class="location-name">Detecting location...</div>
+        </section>
+
+        <section class="grid">
+            <article class="panel weather-panel">
+                <div class="panel-heading">
+                    <div>
+                        <div class="eyebrow">WEATHER</div>
+                        <h2>Outside</h2>
+                    </div>
+                    <span id="weather-status" class="status-text">Loading</span>
+                </div>
+
+                <div class="current-weather">
+                    <div id="weather-temperature" class="temperature">--°</div>
+                    <div>
+                        <div id="weather-condition" class="condition">Loading...</div>
+                        <div id="weather-wind" class="muted">Wind -- km/h</div>
+                        <div id="weather-humidity" class="muted">Humidity --%</div>
+                    </div>
+                </div>
+
+                <div id="daily-forecast" class="forecast">
+                    <div class="muted">Loading forecast...</div>
+                </div>
+
+                <div class="attribution">
+                    Weather data by
+                    <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+                </div>
+            </article>
+
+            <article class="panel presence-panel">
+                <div class="panel-heading">
+                    <div>
+                        <div class="eyebrow">CAMERA</div>
+                        <h2>Room activity</h2>
+                    </div>
+                    <span id="camera-status" class="status-text">Loading</span>
+                </div>
+
+                <div class="activity-indicator">
+                    <span id="activity-dot" class="activity-dot unknown"></span>
+                    <span id="activity-label" class="activity-label">
+                        Waiting for camera...
+                    </span>
+                </div>
+
+                <div class="presence-details">
+                    <div class="detail-row">
+                        <span>Motion right now</span>
+                        <strong id="motion-value">--</strong>
+                    </div>
+                    <div class="detail-row">
+                        <span>Last detected movement</span>
+                        <strong id="last-motion">--</strong>
+                    </div>
+                    <div class="detail-row">
+                        <span>Frames processed</span>
+                        <strong id="frames-processed">--</strong>
+                    </div>
+                </div>
+
+                <p id="camera-error" class="error-text"></p>
+                <p class="footnote">
+                    Activity is inferred from motion. It does not confirm
+                    whether someone is physically in the room.
+                </p>
+            </article>
+
+            <article class="panel system-panel">
+                <div class="eyebrow">SYSTEM</div>
+                <h2>RoomOS Core</h2>
+                <div class="detail-row">
+                    <span>Core API</span>
+                    <strong id="core-status">Checking...</strong>
+                </div>
+                <div class="detail-row">
+                    <span>Dashboard</span>
+                    <strong>Online</strong>
+                </div>
+                <div class="detail-row">
+                    <span>Last update</span>
+                    <strong id="last-update">--</strong>
+                </div>
+            </article>
+        </section>
+
+        <footer>
+            <span>ROOMOS · LOCAL ROOM COMPANION</span>
+            <span>Private by design</span>
+        </footer>
+    </main>
+</body>
+
+</html>

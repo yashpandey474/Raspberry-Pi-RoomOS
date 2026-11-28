@@ -1,0 +1,284 @@
+:root {
+    color-scheme: dark;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #10141c;
+    color: #edf1f7;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+        radial-gradient(ellipse at 15% 0%, #243044 0%, transparent 42%),
+        #10141c;
+}
+
+.dashboard {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 42px 48px 24px;
+}
+
+.topbar,
+.panel-heading,
+.system-status,
+.detail-row,
+footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.topbar {
+    gap: 24px;
+}
+
+.eyebrow {
+    color: #8998ad;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+}
+
+h1 {
+    margin: 8px 0 0;
+    font-size: clamp(1.8rem, 4vw, 2.6rem);
+    letter-spacing: -0.04em;
+}
+
+h2 {
+    margin: 6px 0 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.system-status {
+    gap: 9px;
+    color: #b7c2d2;
+    font-size: 0.9rem;
+}
+
+.indicator,
+.activity-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #758196;
+    flex: 0 0 auto;
+}
+
+.indicator.online,
+.activity-dot.active {
+    background: #5bd69a;
+    box-shadow: 0 0 14px #5bd69a66;
+}
+
+.indicator.offline,
+.activity-dot.inactive {
+    background: #e7a45c;
+}
+
+.indicator.unknown,
+.activity-dot.unknown {
+    background: #758196;
+}
+
+.clock-section {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 20px;
+    margin: 58px 0 34px;
+}
+
+.clock {
+    font-size: clamp(4rem, 10vw, 7.5rem);
+    font-weight: 300;
+    line-height: 1;
+    letter-spacing: -0.07em;
+    font-variant-numeric: tabular-nums;
+}
+
+.date {
+    margin-top: 12px;
+    color: #aab6c7;
+    font-size: 1.05rem;
+}
+
+.location-name {
+    color: #aab6c7;
+    font-size: 1rem;
+    text-align: right;
+    padding-bottom: 8px;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 18px;
+}
+
+.panel {
+    min-width: 0;
+    padding: 26px;
+    border: 1px solid #303b4b;
+    border-radius: 18px;
+    background: #1a2230dd;
+    box-shadow: 0 16px 40px #00000020;
+}
+
+.weather-panel,
+.presence-panel {
+    min-height: 300px;
+}
+
+.system-panel {
+    grid-column: 1 / -1;
+}
+
+.status-text,
+.muted,
+.footnote {
+    color: #93a2b6;
+    font-size: 0.85rem;
+}
+
+.current-weather {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    margin: 24px 0;
+}
+
+.temperature {
+    font-size: 4.4rem;
+    font-weight: 300;
+    letter-spacing: -0.07em;
+}
+
+.condition {
+    margin-bottom: 8px;
+    font-size: 1.1rem;
+}
+
+.muted+.muted {
+    margin-top: 5px;
+}
+
+.forecast {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    border-top: 1px solid #303b4b;
+    padding-top: 17px;
+}
+
+.forecast-day {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 0.83rem;
+}
+
+.forecast-condition {
+    color: #aab6c7;
+    min-height: 2.2em;
+}
+
+.forecast-rain {
+    color: #8ebce8;
+}
+
+.attribution {
+    margin-top: 19px;
+    color: #8998ad;
+    font-size: 0.72rem;
+}
+
+a {
+    color: #8ebce8;
+}
+
+.activity-indicator {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 36px 0 28px;
+}
+
+.activity-dot {
+    width: 13px;
+    height: 13px;
+}
+
+.activity-label {
+    font-size: 1.35rem;
+    font-weight: 500;
+}
+
+.presence-details {
+    display: grid;
+    gap: 14px;
+}
+
+.detail-row {
+    gap: 16px;
+    color: #aab6c7;
+    font-size: 0.9rem;
+}
+
+.detail-row strong {
+    color: #edf1f7;
+    font-weight: 500;
+    text-align: right;
+}
+
+.error-text {
+    color: #efaa83;
+    font-size: 0.8rem;
+}
+
+.footnote {
+    margin-top: 20px;
+    line-height: 1.5;
+}
+
+.system-panel .detail-row {
+    max-width: 480px;
+    margin-top: 20px;
+}
+
+footer {
+    margin-top: 28px;
+    color: #66758a;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+}
+
+@media (max-width: 760px) {
+    .dashboard {
+        padding: 28px 18px;
+    }
+
+    .grid {
+        grid-template-columns: 1fr;
+    }
+
+    .system-panel {
+        grid-column: auto;
+    }
+
+    .clock-section {
+        margin-top: 42px;
+        align-items: start;
+        flex-direction: column;
+    }
+
+    .location-name {
+        text-align: left;
+    }
+}

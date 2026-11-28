@@ -23,6 +23,8 @@ from pi_controller.tools.builtin import register_builtin_tools
 from pi_controller.api.routes.weather import router as weather_router
 from pi_controller.services.presence_service import PresenceService
 from pi_controller.api.routes.presence import router as presence_router
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
 
 import os
 from pi_controller.clients.ai_engine import AIEngineClient
@@ -202,3 +204,17 @@ async def health_check() -> HealthResponse:
 routers = [media_router, assistant_router, voice_router, weather_router, presence_router]
 for router in routers:
     app.include_router(router)
+
+# Add in the dashboard serving endpoint
+DASHBOARD_DIR = Path(__file__).resolve().parents[1] / "dashboard"
+
+app.mount(
+    "/dashboard",
+    StaticFiles(directory=str(DASHBOARD_DIR), html=True),
+    name="dashboard",
+)
+
+
+@app.get("/", include_in_schema=False)
+async def dashboard_home():
+    return RedirectResponse(url="/dashboard/")

@@ -9,8 +9,15 @@ router = APIRouter(prefix="/weather", tags=["Weather"])
 
 
 def get_service(request: Request) -> OpenMeteoWeatherService:
-    return request.app.state.weather_service
+    service = request.app.state.weather_service
 
+    if service is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Weather service is currently unavailable.",
+        )
+
+    return service
 
 @router.get("/forecast")
 async def forecast(request: Request):

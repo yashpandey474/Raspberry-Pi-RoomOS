@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from pi_controller.core.command_router import CommandRouter
@@ -6,6 +8,7 @@ from pi_controller.core.conversation_store import ConversationStore
 from pi_controller.media.adaptors.fake import FakeMediaPlayer
 from pi_controller.media.contracts import Track
 from pi_controller.media.service import MediaService
+from pi_controller.services.location_service import LocationService
 from pi_controller.voice.assistant import VoiceAssistant
 from pi_controller.voice.audio_capture import SoundDeviceAudioCapture
 from pi_controller.voice.audio_output import SoundDeviceAudioOutput
@@ -38,21 +41,12 @@ configure_logging()
 
 logger = logging.getLogger(__name__)
 
-def initialise_weather_service() -> OpenMeteoWeatherService:
-    weather_service = OpenMeteoWeatherService(
-        latitude=location["latitude"],
-        longitude=location["longitude"],
-        timezone_name=location["timezone"],
-        database_path=storage["database_path"],
-        cache_ttl_seconds=cache["ttl_seconds"],
-        stale_if_error_seconds=cache["stale_if_error_seconds"],
-        max_requests_per_day=limits["max_requests_per_day"],
-    )
+def initialise_weather_service(location: dict) -> OpenMeteoWeatherService:
     weather_config = yaml.safe_load(
         Path("config/weather.yaml").read_text()
     )
 
-    location = weather_config["location"]
+    config_location = weather_config["location"]
     cache = weather_config["cache"]
     limits = weather_config["limits"]
     storage = weather_config["storage"]
@@ -60,6 +54,15 @@ def initialise_weather_service() -> OpenMeteoWeatherService:
     if location["latitude"] is None or location["longitude"] is None:
         raise RuntimeError("Configure the RoomOS weather coordinates.")
 
+    weather_service = OpenMeteoWeatherService(
+        latitude=location["latitude"],
+        longitude=location["longitude"],
+        timezone_name=config_location["timezone"],
+        database_path=storage["database_path"],
+        cache_ttl_seconds=cache["ttl_seconds"],
+        stale_if_error_seconds=cache["stale_if_error_seconds"],
+        max_requests_per_day=limits["max_requests_per_day"],
+    )
     return weather_service
 
 @asynccontextmanager
@@ -88,10 +91,28 @@ async def lifespan(app: FastAPI):
     app.state.tool_registry = tool_registry
     app.state.timer_tool = timer_tool
 
+    app.state.location_service = LocationService()
+    app.state.weather_service = None
 
-    app.state.weather_service = initialise_weather_service()
-    tool_registry.register(WeatherTool(app.state.weather_service))
+    try:
+        # geocoder.ip() is synchronous, so don't block the event loop.
+        current_location = await asyncio.to_thread(
+            app.state.location_service.get_location
+        )
 
+        app.state.weather_service = initialise_weather_service(
+            current_location
+        )
+
+        tool_registry.register(
+            WeatherTool(app.state.weather_service)
+        )
+
+    except Exception:
+        logger.exception(
+            "Weather initialization failed. RoomOS will run without weather."
+        )
+        
     app.state.conversation_service = ConversationService(
         conversation_store=app.state.conversation_store,
         ai_engine_client=app.state.ai_engine_client,
@@ -120,8 +141,9 @@ async def lifespan(app: FastAPI):
         # close the HTTP client during shutdown to avoid resource leaks
         await app.state.ai_engine_client.close()
 
-        await app.state.weather_service.close()
-
+        if app.state.weather_service is not None:
+            await app.state.weather_service.close()
+            
 app = FastAPI(
     title="RoomOS Core",
     version="0.1.0",

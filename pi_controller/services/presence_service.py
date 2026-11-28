@@ -160,9 +160,9 @@ class PresenceService:
                     self._stop_event.wait(reconnect_delay)
                     continue
 
-                with self._lock:
-                    self._camera_available = True
-                    self._last_error = None
+                # with self._lock:
+                #     self._camera_available = True
+                #     self._last_error = None
 
                 logger.info(
                     "Camera opened successfully: index=%s",
@@ -178,14 +178,26 @@ class PresenceService:
                 frame_count = 0
                 motion_streak = 0
                 frame_interval = 1.0 / max(1, self.fps)
-
+                last_diagnostic_log = time.monotonic()
                 while not self._stop_event.is_set():
                     frame_started = time.monotonic()
 
+                    # success, frame = camera.read()
                     success, frame = camera.read()
 
-                    if not success:
-                        raise RuntimeError("Failed to read camera frame")
+                    if not success or frame is None or frame.size == 0:
+                        raise RuntimeError(
+                            "Camera opened but failed to provide a valid frame."
+                        )
+
+                    with self._lock:
+                        if not self._camera_available:
+                            self._record_event_locked("camera_available")
+
+                        self._camera_available = True
+                        self._last_error = None
+                        self._frames_processed += 1
+                        self._last_frame_at = time.time()
 
                     frame_count += 1
 
@@ -193,6 +205,9 @@ class PresenceService:
                         frame,
                         background,
                     )
+
+                    with self._lock:
+                        self._largest_contour_area = area
 
                     if frame_count <= self.warmup_frames:
                         motion = False
@@ -215,6 +230,19 @@ class PresenceService:
                     self._stop_event.wait(
                         max(0, frame_interval - elapsed)
                     )
+
+                    if time.monotonic() - last_diagnostic_log >= 5:
+                        logger.debug(
+                            "Camera diagnostics: frames=%s, "
+                            "motion=%s, largest_contour_area=%.2f, "
+                            "motion_streak=%s",
+                            self._frames_processed,
+                            motion,
+                            area,
+                            motion_streak,
+                        )
+
+                        last_diagnostic_log = time.monotonic()
 
             except Exception:
                 logger.exception("Camera capture failed.")

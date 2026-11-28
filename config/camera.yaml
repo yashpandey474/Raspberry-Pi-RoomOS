@@ -1,0 +1,12 @@
+camera:
+  device_index: 0
+  width: 640
+  height: 480
+  fps: 5
+  processing_width: 320
+
+  detection:
+    min_contour_area: 700
+    confirm_frames: 3
+    warmup_frames: 30
+    presence_timeout_seconds: 60

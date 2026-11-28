@@ -1,0 +1,313 @@
+
+import logging
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+
+
+logger = logging.getLogger(__name__)
+
+
+class PresenceService:
+    """
+    This service owns the webcam capture thread, motion detection and recent activity state. It retains events in memory, but never stores frames or video.
+    Camera capture runs on a dedicated thread, so it cannot block FastAPI's asynchronous event loop.
+
+    If the camera is disconnected, the service retries every five seconds.
+
+    The background subtractor learns the normal room background. Movement is identified as a deviation from it.
+
+    Three consecutive motion frames are required before activity is registered.
+
+    Activity remains active for 60 seconds after the last detected movement.
+    
+    """
+    def __init__(
+        self,
+        camera_index: int = 0,
+        width: int = 640,
+        height: int = 480,
+        fps: int = 5,
+        processing_width: int = 320,
+        min_contour_area: int = 700,
+        confirm_frames: int = 3,
+        warmup_frames: int = 30,
+        presence_timeout_seconds: int = 60,
+    ):
+        self.camera_index = camera_index
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.processing_width = processing_width
+        self.min_contour_area = min_contour_area
+        self.confirm_frames = confirm_frames
+        self.warmup_frames = warmup_frames
+        self.presence_timeout = presence_timeout_seconds
+
+        self._stop_event = threading.Event()
+        self._thread = None
+        self._lock = threading.Lock()
+
+        self._camera_available = False
+        self._last_error = None
+        self._motion_detected = False
+        self._last_motion_at = None
+        self._activity_active = False
+
+        self._events = deque(maxlen=50)
+
+        self._frames_processed = 0
+        self._last_frame_at = None
+        self._largest_contour_area = 0.0
+
+    def start(self):
+        if cv2 is None:
+            self._last_error = "OpenCV is not installed."
+            logger.error(self._last_error)
+            return
+
+        if self._thread and self._thread.is_alive():
+            return
+
+        self._stop_event.clear()
+
+        self._thread = threading.Thread(
+            target=self._capture_loop,
+            name="roomos-camera",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self):
+        self._stop_event.set()
+
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=5)
+
+        if self._thread and self._thread.is_alive():
+            logger.warning("Camera thread did not stop within timeout.")
+
+    def get_state(self) -> dict:
+        with self._lock:
+            if not self._camera_available:
+                activity_state = "unknown"
+            elif self._activity_active:
+                activity_state = "recent_activity"
+            else:
+                activity_state = "no_recent_activity"
+
+            last_motion = self._last_motion_at
+
+            return {
+                "camera_available": self._camera_available,
+                "activity_state": activity_state,
+                "motion_detected": self._motion_detected,
+                "last_motion_at": (
+                    datetime.fromtimestamp(
+                        last_motion,
+                        tz=timezone.utc,
+                    ).isoformat()
+                    if last_motion is not None
+                    else None
+                ),
+                "last_error": self._last_error,
+                "events": list(self._events)[-10:],
+            }
+
+    def _record_event_locked(self, event_type: str):
+        self._events.append({
+            "event_type": event_type,
+            "occurred_at": datetime.now(
+                timezone.utc
+            ).isoformat(),
+        })
+
+    def _set_unavailable(self, error: str):
+        with self._lock:
+            if self._camera_available:
+                self._record_event_locked("camera_unavailable")
+
+            self._camera_available = False
+            self._motion_detected = False
+            self._activity_active = False
+            self._last_motion_at = None
+            self._last_error = error
+
+    def _capture_loop(self):
+        reconnect_delay = 5
+
+        while not self._stop_event.is_set():
+            camera = None
+
+            try:
+                camera = cv2.VideoCapture(self.camera_index)
+
+                camera.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+                camera.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+                camera.set(cv2.CAP_PROP_FPS, self.fps)
+
+                if not camera.isOpened():
+                    self._set_unavailable(
+                        f"Unable to open camera {self.camera_index}"
+                    )
+                    camera.release()
+                    self._stop_event.wait(reconnect_delay)
+                    continue
+
+                with self._lock:
+                    self._camera_available = True
+                    self._last_error = None
+
+                logger.info(
+                    "Camera opened successfully: index=%s",
+                    self.camera_index,
+                )
+
+                background = cv2.createBackgroundSubtractorMOG2(
+                    history=300,
+                    varThreshold=32,
+                    detectShadows=False,
+                )
+
+                frame_count = 0
+                motion_streak = 0
+                frame_interval = 1.0 / max(1, self.fps)
+
+                while not self._stop_event.is_set():
+                    frame_started = time.monotonic()
+
+                    success, frame = camera.read()
+
+                    if not success:
+                        raise RuntimeError("Failed to read camera frame")
+
+                    frame_count += 1
+
+                    motion, area = self._detect_motion(
+                        frame,
+                        background,
+                    )
+
+                    if frame_count <= self.warmup_frames:
+                        motion = False
+                        motion_streak = 0
+                    elif motion:
+                        motion_streak += 1
+                    else:
+                        motion_streak = 0
+
+                    confirmed_motion = (
+                        motion_streak >= self.confirm_frames
+                    )
+
+                    self._update_activity(
+                        motion=motion,
+                        confirmed_motion=confirmed_motion,
+                    )
+
+                    elapsed = time.monotonic() - frame_started
+                    self._stop_event.wait(
+                        max(0, frame_interval - elapsed)
+                    )
+
+            except Exception:
+                logger.exception("Camera capture failed.")
+                self._set_unavailable("Camera capture failed.")
+
+            finally:
+                if camera is not None:
+                    camera.release()
+
+            if not self._stop_event.is_set():
+                logger.info("Retrying camera connection.")
+                self._stop_event.wait(reconnect_delay)
+
+    def _detect_motion(self, frame, background):
+        original_height, original_width = frame.shape[:2]
+
+        resized_height = max(
+            1,
+            int(
+                original_height
+                * self.processing_width
+                / original_width
+            ),
+        )
+
+        frame = cv2.resize(
+            frame,
+            (self.processing_width, resized_height),
+        )
+
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = cv2.GaussianBlur(gray, (5, 5), 0)
+
+        mask = background.apply(gray)
+
+        _, mask = cv2.threshold(
+            mask,
+            200,
+            255,
+            cv2.THRESH_BINARY,
+        )
+
+        kernel = cv2.getStructuringElement(
+            cv2.MORPH_RECT,
+            (3, 3),
+        )
+
+        mask = cv2.morphologyEx(
+            mask,
+            cv2.MORPH_OPEN,
+            kernel,
+        )
+
+        contours, _ = cv2.findContours(
+            mask,
+            cv2.RETR_EXTERNAL,
+            cv2.CHAIN_APPROX_SIMPLE,
+        )
+
+        largest_area = max(
+            (cv2.contourArea(contour) for contour in contours),
+            default=0,
+        )
+
+        return (
+            largest_area >= self.min_contour_area,
+            largest_area,
+        )
+
+    def _update_activity(
+        self,
+        motion: bool,
+        confirmed_motion: bool,
+    ):
+        now = time.time()
+
+        with self._lock:
+            previous_activity = self._activity_active
+
+            if confirmed_motion:
+                self._last_motion_at = now
+
+            current_activity = (
+                self._last_motion_at is not None
+                and now - self._last_motion_at
+                <= self.presence_timeout
+            )
+
+            self._activity_active = current_activity
+            self._motion_detected = motion
+
+            if not previous_activity and current_activity:
+                self._record_event_locked("activity_detected")
+
+            elif previous_activity and not current_activity:
+                self._record_event_locked("activity_timed_out")

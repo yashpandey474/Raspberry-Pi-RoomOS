@@ -21,6 +21,8 @@ from pi_controller.api.routes.voice import router as voice_router
 from pi_controller.tools.registry import ToolRegistry
 from pi_controller.tools.builtin import register_builtin_tools
 from pi_controller.api.routes.weather import router as weather_router
+from pi_controller.services.presence_service import PresenceService
+from pi_controller.api.routes.presence import router as presence_router
 
 import os
 from pi_controller.clients.ai_engine import AIEngineClient
@@ -64,6 +66,28 @@ def initialise_weather_service(location: dict) -> OpenMeteoWeatherService:
         max_requests_per_day=limits["max_requests_per_day"],
     )
     return weather_service
+
+def initialise_presence_service() -> PresenceService:
+    camera_config = yaml.safe_load(
+        Path("config/camera.yaml").read_text()
+    )["camera"]
+
+    detection = camera_config["detection"]
+
+    presence_service = PresenceService(
+        camera_index=camera_config["device_index"],
+        width=camera_config["width"],
+        height=camera_config["height"],
+        fps=camera_config["fps"],
+        processing_width=camera_config["processing_width"],
+        min_contour_area=detection["min_contour_area"],
+        confirm_frames=detection["confirm_frames"],
+        warmup_frames=detection["warmup_frames"],
+        presence_timeout_seconds=detection[
+            "presence_timeout_seconds"
+        ],
+    )
+    return presence_service
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -112,6 +136,16 @@ async def lifespan(app: FastAPI):
         logger.exception(
             "Weather initialization failed. RoomOS will run without weather."
         )
+
+    app.state.presence_service = None
+
+    try:
+        presence_service = initialise_presence_service()
+        app.state.presence_service = presence_service
+        presence_service.start()
+
+    except Exception:
+        logger.exception("Unable to initialize presence service.")
         
     app.state.conversation_service = ConversationService(
         conversation_store=app.state.conversation_store,
@@ -143,7 +177,12 @@ async def lifespan(app: FastAPI):
 
         if app.state.weather_service is not None:
             await app.state.weather_service.close()
-            
+
+        if app.state.presence_service is not None:
+            await asyncio.to_thread(
+                app.state.presence_service.stop
+            )
+
 app = FastAPI(
     title="RoomOS Core",
     version="0.1.0",
@@ -160,7 +199,6 @@ async def health_check() -> HealthResponse:
         version="0.1.0"
     )
 
-app.include_router(media_router)
-app.include_router(assistant_router)
-app.include_router(voice_router)
-app.include_router(weather_router)
+routers = [media_router, assistant_router, voice_router, weather_router, presence_router]
+for router in routers:
+    app.include_router(router)

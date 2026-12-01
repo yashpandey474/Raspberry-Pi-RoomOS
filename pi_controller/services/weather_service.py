@@ -69,6 +69,7 @@ class OpenMeteoWeatherService:
         cache_ttl_seconds: int = 1800,
         stale_if_error_seconds: int = 21600,
         max_requests_per_day: int = 100,
+        location_metadata: dict | None = None,
     ):
         if not -90 <= latitude <= 90:
             raise ValueError("Invalid latitude.")
@@ -136,6 +137,11 @@ class OpenMeteoWeatherService:
 
         # Prevent concurrent requests from bypassing the cache.
         self._request_lock = asyncio.Lock()
+
+        self.location_metadata = {
+            key: (location_metadata or {}).get(key)
+            for key in ("city", "state", "country")
+        }
 
     def _get_cache(self):
         row = self.db.execute(
@@ -267,6 +273,7 @@ class OpenMeteoWeatherService:
 
         return {
             "location": {
+                **self.location_metadata,
                 "latitude": raw["latitude"],
                 "longitude": raw["longitude"],
                 "timezone": raw["timezone"],

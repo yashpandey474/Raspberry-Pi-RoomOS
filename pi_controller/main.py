@@ -23,6 +23,8 @@ from pi_controller.tools.builtin import register_builtin_tools
 from pi_controller.api.routes.weather import router as weather_router
 from pi_controller.services.presence_service import PresenceService
 from pi_controller.api.routes.presence import router as presence_router
+from pi_controller.api.routes.system import router as system_router
+from pi_controller.services.system_health_service import SystemHealthService
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 
@@ -66,6 +68,7 @@ def initialise_weather_service(location: dict) -> OpenMeteoWeatherService:
         cache_ttl_seconds=cache["ttl_seconds"],
         stale_if_error_seconds=cache["stale_if_error_seconds"],
         max_requests_per_day=limits["max_requests_per_day"],
+        location_metadata=location,
     )
     return weather_service
 
@@ -93,6 +96,8 @@ def initialise_presence_service() -> PresenceService:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.startup_complete = False
+
     player = FakeMediaPlayer(tracks=[
         Track(id="1", title="Track One", artist="Artist One"),
         Track(id="2", title="Track Two", artist="Artist Two"),
@@ -112,10 +117,10 @@ async def lifespan(app: FastAPI):
     )
 
     tool_registry = ToolRegistry()
-    timer_tool = register_builtin_tools(tool_registry)
+
 
     app.state.tool_registry = tool_registry
-    app.state.timer_tool = timer_tool
+
 
     app.state.location_service = LocationService()
     app.state.weather_service = None
@@ -148,7 +153,13 @@ async def lifespan(app: FastAPI):
 
     except Exception:
         logger.exception("Unable to initialize presence service.")
-        
+
+    app.state.system_health_service = SystemHealthService()
+    timer_tool = register_builtin_tools(
+        tool_registry,
+        app.state.system_health_service
+    )
+    app.state.timer_tool = timer_tool
     app.state.conversation_service = ConversationService(
         conversation_store=app.state.conversation_store,
         ai_engine_client=app.state.ai_engine_client,
@@ -168,9 +179,15 @@ async def lifespan(app: FastAPI):
             model_path="models/tts/en_US-lessac-medium"
         )
     )
+
+    app.state.startup_complete = True
+    logger.info("RoomOS Core startup complete.")
+
     try:
         yield
     finally:
+        app.state.startup_complete = False
+
         # close any remaining timer processes
         await app.state.timer_tool.close()
 
@@ -201,7 +218,14 @@ async def health_check() -> HealthResponse:
         version="0.1.0"
     )
 
-routers = [media_router, assistant_router, voice_router, weather_router, presence_router]
+routers = [
+    media_router, 
+    assistant_router, 
+    voice_router, 
+    weather_router, 
+    presence_router,
+    system_router
+]
 for router in routers:
     app.include_router(router)
 

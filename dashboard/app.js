@@ -251,6 +251,69 @@ async function refreshHealth() {
     );
 }
 
+function formatUptime(seconds) {
+    if (seconds == null) return "--";
+
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+
+    return `${days}d ${hours}h ${minutes}m`;
+}
+
+function formatPercent(value) {
+    return value == null ? "--%" : `${value.toFixed(1)}%`;
+}
+
+async function refreshSystemMetrics() {
+    try {
+        const data = await fetchJson("/system/status");
+        const host = data.host;
+
+        setText(
+            "cpu-usage",
+            formatPercent(host.cpu.usage_percent)
+        );
+
+        setText(
+            "memory-usage",
+            formatPercent(host.memory.used_percent)
+        );
+
+        setText(
+            "cpu-temperature",
+            host.cpu.temperature_c == null
+                ? "Unavailable"
+                : `${host.cpu.temperature_c} °C`
+        );
+
+        setText(
+            "disk-usage",
+            formatPercent(host.disk.used_percent)
+        );
+
+        setText(
+            "system-uptime",
+            formatUptime(host.uptime_seconds)
+        );
+
+        const power = host.power;
+
+        let powerLabel = "Not supported";
+
+        if (power.available) {
+            powerLabel = power.status.replaceAll("_", " ");
+        } else if (power.status === "error") {
+            powerLabel = "Check failed";
+        }
+
+        setText("power-status", powerLabel);
+
+    } catch (error) {
+        console.error("System diagnostics failed:", error);
+    }
+}
+
 async function initializeDashboard() {
     updateClock();
 
@@ -264,6 +327,9 @@ async function initializeDashboard() {
     setInterval(refreshWeather, WEATHER_REFRESH_MS);
     setInterval(refreshPresence, PRESENCE_REFRESH_MS);
     setInterval(refreshHealth, HEALTH_REFRESH_MS);
+
+    await refreshSystemMetrics();
+    setInterval(refreshSystemMetrics, 10_000);
 }
 
 initializeDashboard();

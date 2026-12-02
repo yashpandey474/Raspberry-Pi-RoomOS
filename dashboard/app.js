@@ -265,6 +265,7 @@ function formatPercent(value) {
     return value == null ? "--%" : `${value.toFixed(1)}%`;
 }
 
+
 async function refreshSystemMetrics() {
     try {
         const data = await fetchJson("/system/status");
@@ -272,24 +273,24 @@ async function refreshSystemMetrics() {
 
         setText(
             "cpu-usage",
-            formatPercent(host.cpu.usage_percent)
+            formatPercent(host.cpu_usage_percent)
         );
 
         setText(
             "memory-usage",
-            formatPercent(host.memory.used_percent)
+            formatPercent(host.memory.usage_percent)
         );
 
         setText(
             "cpu-temperature",
-            host.cpu.temperature_c == null
+            host.cpu_temperature_c == null
                 ? "Unavailable"
-                : `${host.cpu.temperature_c} °C`
+                : `${host.cpu_temperature_c} °C`
         );
 
         setText(
             "disk-usage",
-            formatPercent(host.disk.used_percent)
+            formatPercent(host.disk.usage_percent)
         );
 
         setText(
@@ -311,8 +312,16 @@ async function refreshSystemMetrics() {
 
     } catch (error) {
         console.error("System diagnostics failed:", error);
+
+        setText("cpu-usage", "Unavailable");
+        setText("memory-usage", "Unavailable");
+        setText("cpu-temperature", "Unavailable");
+        setText("disk-usage", "Unavailable");
+        setText("system-uptime", "Unavailable");
+        setText("power-status", "Unavailable");
     }
 }
+
 
 async function initializeDashboard() {
     updateClock();

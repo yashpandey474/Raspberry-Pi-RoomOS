@@ -39,6 +39,7 @@ class PresenceService:
         confirm_frames: int = 3,
         warmup_frames: int = 30,
         presence_timeout_seconds: int = 60,
+        event_service=None, # to persist events to a database, if provided
     ):
         self.camera_index = camera_index
         self.width = width
@@ -65,6 +66,8 @@ class PresenceService:
         self._frames_processed = 0
         self._last_frame_at = None
         self._largest_contour_area = 0.0
+
+        self.event_service = event_service
 
     def start(self):
         if cv2 is None:
@@ -120,13 +123,32 @@ class PresenceService:
                 "events": list(self._events)[-10:],
             }
 
+
     def _record_event_locked(self, event_type: str):
-        self._events.append({
+        event = {
             "event_type": event_type,
             "occurred_at": datetime.now(
                 timezone.utc
             ).isoformat(),
-        })
+        }
+
+        # Preserve the existing lightweight in-memory history.
+        self._events.append(event)
+
+        # Persist the event independently.
+        if self.event_service is not None:
+            try:
+                self.event_service.publish(
+                    event_type=event_type,
+                    source="presence",
+                    data={},
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to persist presence event: %s",
+                    event_type,
+                )
+
 
     def _set_unavailable(self, error: str):
         with self._lock:

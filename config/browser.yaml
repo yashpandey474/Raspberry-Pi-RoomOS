@@ -1,0 +1,4 @@
+browser:
+  remote_debugging_url: "http://127.0.0.1:9222"
+  dashboard_url: "http://127.0.0.1:8002/dashboard/"
+  navigation_timeout_seconds: 5

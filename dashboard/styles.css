@@ -282,3 +282,54 @@ footer {
         text-align: left;
     }
 }
+
+
+
+.events-panel {
+    grid-column: 1 / -1;
+}
+
+.events-list {
+    display: grid;
+    gap: 0;
+    margin-top: 18px;
+}
+
+.event-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 15px 0;
+    border-top: 1px solid #303b4b;
+}
+
+.event-description {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.event-title {
+    color: #edf1f7;
+    font-size: 0.95rem;
+    text-transform: capitalize;
+}
+
+.event-source {
+    color: #8998ad;
+    font-size: 0.78rem;
+}
+
+.event-time {
+    color: #aab6c7;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+    .events-panel {
+        grid-column: auto;
+    }
+}

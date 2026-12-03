@@ -339,6 +339,60 @@ async function initializeDashboard() {
 
     await refreshSystemMetrics();
     setInterval(refreshSystemMetrics, 10_000);
+
+    await refreshEvents();
+    setInterval(refreshEvents, 10_000);
 }
+
+
+async function refreshEvents() {
+    try {
+        const data = await fetchJson("/events?limit=10");
+        const container = byId("recent-events");
+
+        container.replaceChildren();
+
+        if (!data.events.length) {
+            const empty = document.createElement("div");
+            empty.className = "muted";
+            empty.textContent = "No room events recorded yet.";
+            container.appendChild(empty);
+
+            setText("events-status", "No events");
+            return;
+        }
+
+        for (const event of data.events) {
+            const item = document.createElement("div");
+            item.className = "event-item";
+
+            const description = document.createElement("div");
+            description.className = "event-description";
+
+            const title = document.createElement("strong");
+            title.className = "event-title";
+            title.textContent = event.event_type.replaceAll("_", " ");
+
+            const source = document.createElement("span");
+            source.className = "event-source";
+            source.textContent = `Source: ${event.source}`;
+
+            const time = document.createElement("span");
+            time.className = "event-time";
+            time.textContent = formatDateTime(event.occurred_at);
+
+            description.append(title, source);
+            item.append(description, time);
+            container.appendChild(item);
+        }
+
+        setText("events-status", `${data.events.length} events`);
+
+    } catch (error) {
+        console.error("Event refresh failed:", error);
+        setText("events-status", "Unavailable");
+    }
+}
+
 
 initializeDashboard();

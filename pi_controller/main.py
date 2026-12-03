@@ -25,22 +25,24 @@ from pi_controller.services.presence_service import PresenceService
 from pi_controller.api.routes.presence import router as presence_router
 from pi_controller.api.routes.system import router as system_router
 from pi_controller.services.system_health_service import SystemHealthService
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
-
-import os
+from pi_controller.services.event_service import RoomEventService
+from pi_controller.api.routes.events import router as events_router
 from pi_controller.clients.ai_engine import AIEngineClient
-import logging
-
-from shared.logging_config import configure_logging
-import yaml
-from pathlib import Path
-
 from pi_controller.services.weather_service import (
     OpenMeteoWeatherService,
 )
 from pi_controller.tools.builtin.weather import WeatherTool
 
+
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
+
+import os
+import logging
+
+from shared.logging_config import configure_logging
+import yaml
+from pathlib import Path
 
 
 configure_logging()
@@ -72,7 +74,9 @@ def initialise_weather_service(location: dict) -> OpenMeteoWeatherService:
     )
     return weather_service
 
-def initialise_presence_service() -> PresenceService:
+def initialise_presence_service(
+    event_service: RoomEventService
+) -> PresenceService:
     camera_config = yaml.safe_load(
         Path("config/camera.yaml").read_text()
     )["camera"]
@@ -80,6 +84,7 @@ def initialise_presence_service() -> PresenceService:
     detection = camera_config["detection"]
 
     presence_service = PresenceService(
+        event_service=event_service,
         camera_index=camera_config["device_index"],
         width=camera_config["width"],
         height=camera_config["height"],
@@ -97,6 +102,10 @@ def initialise_presence_service() -> PresenceService:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.startup_complete = False
+
+    app.state.event_service = RoomEventService(
+        database_path="data/room_events.sqlite3"
+    )
 
     player = FakeMediaPlayer(tracks=[
         Track(id="1", title="Track One", artist="Artist One"),
@@ -147,7 +156,9 @@ async def lifespan(app: FastAPI):
     app.state.presence_service = None
 
     try:
-        presence_service = initialise_presence_service()
+        presence_service = initialise_presence_service(
+            event_service=app.state.event_service
+        )
         app.state.presence_service = presence_service
         presence_service.start()
 
@@ -180,6 +191,12 @@ async def lifespan(app: FastAPI):
         )
     )
 
+
+    app.state.event_service.publish(
+        event_type="roomos_started",
+        source="core",
+        data={"version": "0.1.0"},
+    )
     app.state.startup_complete = True
     logger.info("RoomOS Core startup complete.")
 
@@ -201,6 +218,11 @@ async def lifespan(app: FastAPI):
             await asyncio.to_thread(
                 app.state.presence_service.stop
             )
+        app.state.event_service.publish(
+            event_type="roomos_stopping",
+            source="core",
+        )
+        app.state.event_service.close()
 
 app = FastAPI(
     title="RoomOS Core",
@@ -224,7 +246,8 @@ routers = [
     voice_router, 
     weather_router, 
     presence_router,
-    system_router
+    system_router,
+    events_router
 ]
 for router in routers:
     app.include_router(router)

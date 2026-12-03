@@ -8,6 +8,7 @@ from pi_controller.core.conversation_store import ConversationStore
 from pi_controller.media.adaptors.fake import FakeMediaPlayer
 from pi_controller.media.contracts import Track
 from pi_controller.media.service import MediaService
+from pi_controller.services import browser_controller
 from pi_controller.services.location_service import LocationService
 from pi_controller.voice.assistant import VoiceAssistant
 from pi_controller.voice.audio_capture import SoundDeviceAudioCapture
@@ -32,7 +33,11 @@ from pi_controller.services.weather_service import (
     OpenMeteoWeatherService,
 )
 from pi_controller.tools.builtin.weather import WeatherTool
-
+from pi_controller.services.browser_controller import BrowserController
+from pi_controller.tools.builtin.browser import (
+    YouTubeSearchTool,
+    ReturnToRoomOSDashboardTool,
+)
 
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
@@ -74,6 +79,44 @@ def initialise_weather_service(location: dict) -> OpenMeteoWeatherService:
     )
     return weather_service
 
+def initialise_browser_controller() -> BrowserController:
+    project_root = Path(__file__).resolve().parents[1]
+
+    browser_config = yaml.safe_load(
+        (project_root / "config" / "browser.yaml").read_text()
+    )["browser"]
+
+    browser_controller = BrowserController(
+        remote_debugging_url=browser_config[
+            "remote_debugging_url"
+        ],
+        dashboard_url=browser_config["dashboard_url"],
+        navigation_timeout_seconds=browser_config[
+            "navigation_timeout_seconds"
+        ],
+    )
+
+    return browser_controller
+
+def register_browser_tools(
+    tool_registry: ToolRegistry = None,
+    browser_controller: BrowserController = None,
+    app: FastAPI = None
+):
+    tool_registry.register(
+        YouTubeSearchTool(
+            browser_controller,
+            app.state.event_service,
+        )
+    )
+
+    tool_registry.register(
+        ReturnToRoomOSDashboardTool(
+            browser_controller,
+            app.state.event_service,
+        )
+    )
+    
 def initialise_presence_service(
     event_service: RoomEventService
 ) -> PresenceService:
@@ -102,10 +145,27 @@ def initialise_presence_service(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.startup_complete = False
-
     app.state.event_service = RoomEventService(
         database_path="data/room_events.sqlite3"
     )
+    tool_registry = ToolRegistry()
+    app.state.tool_registry = tool_registry
+    app.state.browser_controller = None
+    try:
+        app.state.browser_controller = initialise_browser_controller()
+        logger.info("Browser controller initialized.")
+
+        register_browser_tools(
+            tool_registry=app.state.tool_registry,
+            browser_controller=app.state.browser_controller,
+            app=app
+        )
+        logger.info("Browser tools registered.")
+    except Exception:
+        logger.exception(
+            "Browser integration unavailable. "
+            "Continuing without browser tools."
+        )
 
     player = FakeMediaPlayer(tracks=[
         Track(id="1", title="Track One", artist="Artist One"),
@@ -124,11 +184,6 @@ async def lifespan(app: FastAPI):
     app.state.command_router = CommandRouter(
         media_service=app.state.media_service
     )
-
-    tool_registry = ToolRegistry()
-
-
-    app.state.tool_registry = tool_registry
 
 
     app.state.location_service = LocationService()
@@ -218,6 +273,10 @@ async def lifespan(app: FastAPI):
             await asyncio.to_thread(
                 app.state.presence_service.stop
             )
+
+        if app.state.browser_controller is not None:
+            await app.state.browser_controller.close()
+
         app.state.event_service.publish(
             event_type="roomos_stopping",
             source="core",

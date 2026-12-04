@@ -38,6 +38,7 @@ from pi_controller.tools.builtin.browser import (
     YouTubeSearchTool,
     ReturnToRoomOSDashboardTool,
 )
+from pi_controller.api.routes.health import router as health_router
 
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
@@ -290,15 +291,6 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-@app.get("/health", response_model=HealthResponse)
-async def health_check() -> HealthResponse:
-    # TODO: Return RoomOS Core health information
-    return HealthResponse(
-        status="ok",
-        service="roomos-core",
-        version="0.1.0"
-    )
-
 routers = [
     media_router, 
     assistant_router, 
@@ -306,7 +298,8 @@ routers = [
     weather_router, 
     presence_router,
     system_router,
-    events_router
+    events_router,
+    health_router
 ]
 for router in routers:
     app.include_router(router)

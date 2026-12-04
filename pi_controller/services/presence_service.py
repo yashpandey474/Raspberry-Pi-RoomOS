@@ -69,6 +69,9 @@ class PresenceService:
 
         self.event_service = event_service
 
+        # Preserve the latest frame in memory to stream and display if needed
+        self._latest_frame = None
+
     def start(self):
         if cv2 is None:
             self._last_error = "OpenCV is not installed."
@@ -160,6 +163,9 @@ class PresenceService:
             self._activity_active = False
             self._last_motion_at = None
             self._last_error = error
+            # Could not read a frame, dont display an old image if the camera disconnects
+            self._latest_frame = None
+            self._last_frame_at = None
 
     def _capture_loop(self):
         reconnect_delay = 5
@@ -215,11 +221,13 @@ class PresenceService:
                     with self._lock:
                         if not self._camera_available:
                             self._record_event_locked("camera_available")
-
+                        # Successful frame read indicates the camera is available.
                         self._camera_available = True
                         self._last_error = None
                         self._frames_processed += 1
                         self._last_frame_at = time.time()
+                        self._latest_frame = frame.copy() # OpenCV's frame is a NumPy array. Copying it gives the preview a stable snapshot that isn't affected when the capture thread reads the next frame.
+
 
                     frame_count += 1
 
@@ -361,3 +369,45 @@ class PresenceService:
 
             elif previous_activity and not current_activity:
                 self._record_event_locked("activity_timed_out")
+
+    def get_snapshot_jpeg(
+        self,
+        quality: int = 75,
+    ) -> tuple[bytes, float]:
+
+        if cv2 is None:
+            raise CameraUnavailable("OpenCV is unavailable.")
+
+        if not 40 <= quality <= 95:
+            raise ValueError("JPEG quality must be between 40 and 95.")
+
+        with self._lock:
+            if (
+                not self._camera_available
+                or self._latest_frame is None
+                or self._last_frame_at is None
+            ):
+                raise CameraUnavailable(
+                    "Camera is unavailable or no frame has been received."
+                )
+
+            # Take a stable copy while holding the lock.
+            frame = self._latest_frame.copy()
+            captured_at = self._last_frame_at
+
+        # JPEG encoding happens outside the lock.
+        success, encoded = cv2.imencode(
+            ".jpg",
+            frame,
+            [cv2.IMWRITE_JPEG_QUALITY, quality],
+        )
+
+        if not success:
+            raise RuntimeError("Unable to encode camera snapshot.")
+
+        return encoded.tobytes(), captured_at
+
+
+class CameraUnavailable(RuntimeError):
+    pass
+

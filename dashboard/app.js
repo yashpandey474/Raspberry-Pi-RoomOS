@@ -4,6 +4,7 @@ const PRESENCE_REFRESH_MS = 3_000;
 const HEALTH_REFRESH_MS = 10_000;
 
 let weatherTimezone = undefined;
+let cameraPreviewObjectUrl = null;
 
 function byId(id) {
     return document.getElementById(id);
@@ -322,6 +323,69 @@ async function refreshSystemMetrics() {
     }
 }
 
+async function captureCameraPreview() {
+    const button = byId("camera-preview-button");
+    const image = byId("camera-preview-image");
+    const placeholder = byId("camera-preview-placeholder");
+
+    button.disabled = true;
+    button.textContent = "Capturing...";
+    setText("preview-status", "Capturing");
+
+    try {
+        const response = await fetch("/presence/snapshot", {
+            cache: "no-store",
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => null);
+
+            throw new Error(
+                error?.detail ?? `HTTP ${response.status}`
+            );
+        }
+
+        const blob = await response.blob();
+
+        if (!blob.type.startsWith("image/")) {
+            throw new Error("Invalid camera response.");
+        }
+
+        const nextUrl = URL.createObjectURL(blob);
+
+        if (cameraPreviewObjectUrl) {
+            URL.revokeObjectURL(cameraPreviewObjectUrl);
+        }
+
+        cameraPreviewObjectUrl = nextUrl;
+        image.src = nextUrl;
+        image.hidden = false;
+        placeholder.hidden = true;
+
+        const capturedAt = response.headers.get(
+            "X-Frame-Captured-At"
+        );
+
+        setText("preview-status", "Snapshot available");
+        setText(
+            "preview-timestamp",
+            capturedAt
+                ? `Captured ${formatDateTime(capturedAt)}`
+                : "Snapshot captured"
+        );
+
+    } catch (error) {
+        console.error("Camera preview failed:", error);
+
+        setText("preview-status", "Unavailable");
+        setText("preview-timestamp", error.message);
+
+    } finally {
+        button.disabled = false;
+        button.textContent = "Capture snapshot";
+    }
+}
+
 
 async function initializeDashboard() {
     updateClock();
@@ -342,6 +406,11 @@ async function initializeDashboard() {
 
     await refreshEvents();
     setInterval(refreshEvents, 10_000);
+
+    byId("camera-preview-button").addEventListener(
+        "click",
+        captureCameraPreview
+    );
 }
 
 

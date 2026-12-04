@@ -98,6 +98,44 @@
                 </p>
             </article>
 
+            <article class="panel camera-preview-panel">
+                <div class="panel-heading">
+                    <div>
+                        <div class="eyebrow">CAMERA</div>
+                        <h2>Live environment preview</h2>
+                    </div>
+                    <span id="preview-status" class="status-text">
+                        Preview off
+                    </span>
+                </div>
+
+                <div class="camera-preview-frame">
+                    <img id="camera-preview-image" alt="Latest RoomOS camera snapshot" hidden />
+
+                    <div id="camera-preview-placeholder" class="preview-placeholder">
+                        <div>Camera preview is disabled.</div>
+                        <div class="muted">
+                            Capture a snapshot to view the room.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="preview-controls">
+                    <button id="camera-preview-button" type="button">
+                        Capture snapshot
+                    </button>
+
+                    <span id="preview-timestamp" class="muted">
+                        No snapshot captured
+                    </span>
+                </div>
+
+                <p class="footnote">
+                    Images are captured on demand and are not saved by RoomOS.
+                </p>
+            </article>
+
+
             <article class="panel system-panel">
                 <div class="eyebrow">SYSTEM</div>
                 <h2>RoomOS Core</h2>

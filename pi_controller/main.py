@@ -143,146 +143,200 @@ def initialise_presence_service(
     )
     return presence_service
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    app.state.startup_complete = False
-    app.state.event_service = RoomEventService(
-        database_path="data/room_events.sqlite3"
-    )
-    tool_registry = ToolRegistry()
-    app.state.tool_registry = tool_registry
-    app.state.browser_controller = None
-    try:
-        app.state.browser_controller = initialise_browser_controller()
-        logger.info("Browser controller initialized.")
-
-        register_browser_tools(
-            tool_registry=app.state.tool_registry,
-            browser_controller=app.state.browser_controller,
-            app=app
-        )
-        logger.info("Browser tools registered.")
-    except Exception:
-        logger.exception(
-            "Browser integration unavailable. "
-            "Continuing without browser tools."
-        )
-
-    player = FakeMediaPlayer(tracks=[
+def initialise_media_player() -> FakeMediaPlayer:
+    return FakeMediaPlayer(tracks=[
         Track(id="1", title="Track One", artist="Artist One"),
         Track(id="2", title="Track Two", artist="Artist Two"),
         Track(id="3", title="Track Three", artist="Artist Three"),
     ])
 
-    app.state.media_service = MediaService(player)
-    app.state.ai_engine_client = AIEngineClient(
-        base_url=os.getenv(
-            "ROOMOS_AI_ENGINE_URL",
-            "http://127.0.0.1:8001"
+
+async def shutdown_roomos(app: FastAPI) -> None:
+
+    async def safe_async_close(name, close):
+        if close is None:
+            return
+
+        try:
+            await close()
+        except Exception:
+            logger.exception("Failed to close %s", name)
+
+    def safe_sync_close(name, close):
+        if close is None:
+            return
+
+        try:
+            close()
+        except Exception:
+            logger.exception("Failed to close %s", name)
+
+    # Stop background camera processing first.
+    presence = getattr(app.state, "presence_service", None)
+
+    if presence is not None:
+        try:
+            await asyncio.to_thread(presence.stop)
+        except Exception:
+            logger.exception("Failed to stop presence service")
+
+    # Close timer processes.
+    timer = getattr(app.state, "timer_tool", None)
+
+    if timer is not None:
+        await safe_async_close("timer tool", timer.close)
+
+    # Close browser integration.
+    browser = getattr(app.state, "browser_controller", None)
+
+    if browser is not None:
+        await safe_async_close("browser controller", browser.close)
+
+    # Close weather HTTP client.
+    weather = getattr(app.state, "weather_service", None)
+
+    if weather is not None:
+        await safe_async_close("weather service", weather.close)
+
+    # Close AI Engine HTTP client.
+    ai_client = getattr(app.state, "ai_engine_client", None)
+
+    if ai_client is not None:
+        await safe_async_close("AI Engine client", ai_client.close)
+
+    # Finally, close event persistence.
+    event_service = getattr(app.state, "event_service", None)
+
+    if event_service is not None:
+        safe_sync_close(
+            "RoomOS stopping event",
+            lambda: event_service.publish(
+                event_type="roomos_stopping",
+                source="core",
+            ),
         )
-    )
-    app.state.conversation_store = ConversationStore()
-    app.state.command_router = CommandRouter(
-        media_service=app.state.media_service
-    )
+
+        safe_sync_close("event service", event_service.close)
 
 
-    app.state.location_service = LocationService()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.startup_complete = False
+
+    app.state.event_service = None
+    app.state.ai_engine_client = None
     app.state.weather_service = None
-
-    try:
-        # geocoder.ip() is synchronous, so don't block the event loop.
-        current_location = await asyncio.to_thread(
-            app.state.location_service.get_location
-        )
-
-        app.state.weather_service = initialise_weather_service(
-            current_location
-        )
-
-        tool_registry.register(
-            WeatherTool(app.state.weather_service)
-        )
-
-    except Exception:
-        logger.exception(
-            "Weather initialization failed. RoomOS will run without weather."
-        )
-
     app.state.presence_service = None
+    app.state.browser_controller = None
+    app.state.timer_tool = None
 
     try:
-        presence_service = initialise_presence_service(
-            event_service=app.state.event_service
+        app.state.event_service = RoomEventService(
+            database_path="data/room_events.sqlite3"
+        )   
+        tool_registry = ToolRegistry()
+        app.state.tool_registry = tool_registry
+
+        try:
+
+            app.state.browser_controller = initialise_browser_controller()
+            logger.info("Browser controller initialized.")
+            register_browser_tools(
+                tool_registry=app.state.tool_registry,
+                browser_controller=app.state.browser_controller,
+                app=app
+            )
+            logger.info("Browser tools registered.")
+        except Exception:
+            logger.exception(
+                "Browser integration unavailable. "
+                "Continuing without browser tools."
+            )
+
+        player = initialise_media_player()
+
+        app.state.media_service = MediaService(player)
+        app.state.ai_engine_client = AIEngineClient(
+            base_url=os.getenv(
+                "ROOMOS_AI_ENGINE_URL",
+                "http://127.0.0.1:8001"
+            )
         )
-        app.state.presence_service = presence_service
-        presence_service.start()
-
-    except Exception:
-        logger.exception("Unable to initialize presence service.")
-
-    app.state.system_health_service = SystemHealthService()
-    timer_tool = register_builtin_tools(
-        tool_registry,
-        app.state.system_health_service
-    )
-    app.state.timer_tool = timer_tool
-    app.state.conversation_service = ConversationService(
-        conversation_store=app.state.conversation_store,
-        ai_engine_client=app.state.ai_engine_client,
-        command_router=app.state.command_router,
-        tool_registry=app.state.tool_registry
-    )
-    app.state.voice_assistant = VoiceAssistant(
-        conversation_service=app.state.conversation_service,
-        audio_capture=SoundDeviceAudioCapture(
-            input_device_name="MacBook Air Microphone"
-        ),
-        stt=VoskSTT(
-            model_path="models/stt/vosk-model-small-en-us-0.15"
-        ),
-        audio_output=SoundDeviceAudioOutput(),
-        tts=PiperTTS(
-            model_path="models/tts/en_US-lessac-medium"
+        app.state.conversation_store = ConversationStore()
+        app.state.command_router = CommandRouter(
+            media_service=app.state.media_service
         )
-    )
+        app.state.location_service = LocationService()
+
+        try:
+            # geocoder.ip() is synchronous, so don't block the event loop.
+            current_location = await asyncio.to_thread(
+                app.state.location_service.get_location
+            )
+
+            app.state.weather_service = initialise_weather_service(
+                current_location
+            )
+
+            tool_registry.register(
+                WeatherTool(app.state.weather_service)
+            )
+
+        except Exception:
+            logger.exception(
+                "Weather initialization failed. RoomOS will run without weather."
+            )
 
 
-    app.state.event_service.publish(
-        event_type="roomos_started",
-        source="core",
-        data={"version": "0.1.0"},
-    )
-    app.state.startup_complete = True
-    logger.info("RoomOS Core startup complete.")
+        try:
+            presence_service = initialise_presence_service(
+                event_service=app.state.event_service
+            )
+            app.state.presence_service = presence_service
+            presence_service.start()
 
-    try:
+        except Exception:
+            logger.exception("Unable to initialize presence service.")
+
+        app.state.system_health_service = SystemHealthService()
+        timer_tool = register_builtin_tools(
+            tool_registry,
+            app.state.system_health_service
+        )
+        app.state.timer_tool = timer_tool
+        app.state.conversation_service = ConversationService(
+            conversation_store=app.state.conversation_store,
+            ai_engine_client=app.state.ai_engine_client,
+            command_router=app.state.command_router,
+            tool_registry=app.state.tool_registry
+        )
+        app.state.voice_assistant = VoiceAssistant(
+            conversation_service=app.state.conversation_service,
+            audio_capture=SoundDeviceAudioCapture(
+                input_device_name="MacBook Air Microphone"
+            ),
+            stt=VoskSTT(
+                model_path="models/stt/vosk-model-small-en-us-0.15"
+            ),
+            audio_output=SoundDeviceAudioOutput(),
+            tts=PiperTTS(
+                model_path="models/tts/en_US-lessac-medium"
+            )
+        )
+        app.state.event_service.publish(
+            event_type="roomos_started",
+            source="core",
+            data={"version": "0.1.0"},
+        )
+
+        app.state.startup_complete = True
+        logger.info("RoomOS Core startup complete.")
         yield
     finally:
         app.state.startup_complete = False
-
-        # close any remaining timer processes
-        await app.state.timer_tool.close()
-
-        # close the HTTP client during shutdown to avoid resource leaks
-        await app.state.ai_engine_client.close()
-
-        if app.state.weather_service is not None:
-            await app.state.weather_service.close()
-
-        if app.state.presence_service is not None:
-            await asyncio.to_thread(
-                app.state.presence_service.stop
-            )
-
-        if app.state.browser_controller is not None:
-            await app.state.browser_controller.close()
-
-        app.state.event_service.publish(
-            event_type="roomos_stopping",
-            source="core",
-        )
-        app.state.event_service.close()
+        logger.info("Shutting down RoomOS Core services...")
+        await shutdown_roomos()
+        logger.info("RoomOS Core shutdown complete.")
 
 app = FastAPI(
     title="RoomOS Core",

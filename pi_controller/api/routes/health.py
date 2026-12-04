@@ -20,24 +20,25 @@ async def liveness():
     )
 
 
+
 @router.get("/ready")
 async def readiness(request: Request):
-    """
-    Confirms that essential RoomOS components were initialised.
+    if not getattr(request.app.state, "startup_complete", False):
+        raise HTTPException(
+            status_code=503,
+            detail="RoomOS startup is incomplete",
+        )
 
-    Optional dependencies such as the Mac AI Engine
-    should not make the entire system unavailable.
-    """
-
-    required_components = [
+    required_components = (
         "conversation_store",
         "conversation_service",
-    ]
+        "ai_engine_client",
+    )
 
     missing = [
-        component
-        for component in required_components
-        if getattr(request.app.state, component, None) is None
+        name
+        for name in required_components
+        if getattr(request.app.state, name, None) is None
     ]
 
     if missing:
@@ -52,5 +53,5 @@ async def readiness(request: Request):
     return HealthResponse(
         status="ready",
         service="roomos-core",
-        version="0.1.0"
+        version="0.1.0",
     )

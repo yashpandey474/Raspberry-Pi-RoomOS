@@ -8,14 +8,12 @@ from pi_controller.core.conversation_store import ConversationStore
 from pi_controller.media.adaptors.fake import FakeMediaPlayer
 from pi_controller.media.contracts import Track
 from pi_controller.media.service import MediaService
-from pi_controller.services import browser_controller
 from pi_controller.services.location_service import LocationService
 from pi_controller.voice.assistant import VoiceAssistant
 from pi_controller.voice.audio_capture import SoundDeviceAudioCapture
 from pi_controller.voice.audio_output import SoundDeviceAudioOutput
 from pi_controller.voice.stt import VoskSTT
 from pi_controller.voice.tts import PiperTTS
-from shared.contracts import HealthResponse
 from pi_controller.api.routes.media import router as media_router
 from pi_controller.api.routes.assistant import router as assistant_router
 from pi_controller.api.routes.voice import router as voice_router
@@ -40,6 +38,13 @@ from pi_controller.tools.builtin.browser import (
 )
 from pi_controller.api.routes.health import router as health_router
 
+from shared.paths import (
+    PROJECT_ROOT,
+    DATA_DIR,
+    resolve_project_path,
+)
+from shared.config_loader import load_yaml_config
+
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 
@@ -55,10 +60,10 @@ configure_logging()
 
 logger = logging.getLogger(__name__)
 
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
 def initialise_weather_service(location: dict) -> OpenMeteoWeatherService:
-    weather_config = yaml.safe_load(
-        Path("config/weather.yaml").read_text()
-    )
+    weather_config = load_yaml_config("weather.yaml")
 
     config_location = weather_config["location"]
     cache = weather_config["cache"]
@@ -83,10 +88,7 @@ def initialise_weather_service(location: dict) -> OpenMeteoWeatherService:
 def initialise_browser_controller() -> BrowserController:
     project_root = Path(__file__).resolve().parents[1]
 
-    browser_config = yaml.safe_load(
-        (project_root / "config" / "browser.yaml").read_text()
-    )["browser"]
-
+    browser_config = load_yaml_config("browser.yaml")["browser"]
     browser_controller = BrowserController(
         remote_debugging_url=browser_config[
             "remote_debugging_url"
@@ -121,9 +123,7 @@ def register_browser_tools(
 def initialise_presence_service(
     event_service: RoomEventService
 ) -> PresenceService:
-    camera_config = yaml.safe_load(
-        Path("config/camera.yaml").read_text()
-    )["camera"]
+    camera_config = load_yaml_config("camera.yaml")["camera"]
 
     detection = camera_config["detection"]
 
@@ -232,8 +232,10 @@ async def lifespan(app: FastAPI):
 
     try:
         app.state.event_service = RoomEventService(
-            database_path="data/room_events.sqlite3"
-        )   
+            database_path=str(
+                resolve_project_path("data/room_events.sqlite3")
+            )
+        )
         tool_registry = ToolRegistry()
         app.state.tool_registry = tool_registry
 
@@ -316,11 +318,19 @@ async def lifespan(app: FastAPI):
                 input_device_name="MacBook Air Microphone"
             ),
             stt=VoskSTT(
-                model_path="models/stt/vosk-model-small-en-us-0.15"
+                model_path=str(
+                    resolve_project_path(
+                        "models/stt/vosk-model-small-en-us-0.15"
+                    )
+                )
             ),
             audio_output=SoundDeviceAudioOutput(),
             tts=PiperTTS(
-                model_path="models/tts/en_US-lessac-medium"
+                model_path=str(
+                    resolve_project_path(
+                        "models/tts/en_US-lessac-medium"
+                    )
+                )
             )
         )
         app.state.event_service.publish(
@@ -335,7 +345,7 @@ async def lifespan(app: FastAPI):
     finally:
         app.state.startup_complete = False
         logger.info("Shutting down RoomOS Core services...")
-        await shutdown_roomos()
+        await shutdown_roomos(app)
         logger.info("RoomOS Core shutdown complete.")
 
 app = FastAPI(
@@ -359,7 +369,7 @@ for router in routers:
     app.include_router(router)
 
 # Add in the dashboard serving endpoint
-DASHBOARD_DIR = Path(__file__).resolve().parents[1] / "dashboard"
+DASHBOARD_DIR = PROJECT_ROOT / "dashboard"
 
 app.mount(
     "/dashboard",

@@ -52,13 +52,6 @@ class ConversationService:
                 if not response_text:
                     raise RuntimeError("AI Engine returned an empty response.")
 
-                self.conversation_store.add_message(
-                    session_id=request.session_id,
-                    role=ChatMessageRole.ASSISTANT,
-                    content=response_text,
-                    timestamp=ai_response.timestamp.isoformat(),
-                )
-
                 return ChatResponse(
                     session_id=request.session_id,
                     response=response_text,
@@ -159,9 +152,12 @@ class ConversationService:
                 messages=request_messages, 
                 request=request
             )
-        except Exception as e:
-            logger.error(f"Error in generating response from LLM: {e}")
-            raise e
+        except Exception:
+            logger.exception(
+                "Response generation failed for session %s",
+                request.session_id,
+            )
+            raise
 
         if not ai_response.response or not ai_response.response.strip():
             logger.error("AI Engine returned an empty response.")

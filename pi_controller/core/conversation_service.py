@@ -1,4 +1,5 @@
 
+import asyncio
 from typing import List
 
 from pi_controller.clients.ai_engine import AIEngineClient
@@ -106,7 +107,8 @@ class ConversationService:
 
     async def chat(self, request: AssistantChatRequest) -> ChatResponse:
         # Save the user's message to the conversation store
-        self.conversation_store.add_message(
+        await asyncio.to_thread(
+            self.conversation_store.add_message,
             session_id=request.session_id,
             role=ChatMessageRole.USER,
             content=request.message,
@@ -133,7 +135,8 @@ class ConversationService:
             logger.info("Command router is not initialized. Skipping command handling.")
 
         # Get the conversation history for the session
-        messages: List[ChatMessageSchema] = self.conversation_store.get_messages(
+        messages: List[ChatMessageSchema] = await asyncio.to_thread(
+            self.conversation_store.get_messages,
             session_id=request.session_id,
             limit=20
         )
@@ -164,7 +167,8 @@ class ConversationService:
             raise RuntimeError("AI Engine returned an empty response.")
 
         # Save the AI's response to the conversation store
-        self.conversation_store.add_message(
+        await asyncio.to_thread(
+            self.conversation_store.add_message,
             session_id=request.session_id,
             role=ChatMessageRole.ASSISTANT,
             content=ai_response.response,

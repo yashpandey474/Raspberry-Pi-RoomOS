@@ -12,3 +12,5 @@ CREATE_INDICES_QUERY = """
     CREATE INDEX IF NOT EXISTS idx_messages_session_id
     ON messages(session_id, id);
 """
+
+WRITE_AHEAD_LOGGING_CONFIG_QUERY = "PRAGMA journal_mode=WAL"
